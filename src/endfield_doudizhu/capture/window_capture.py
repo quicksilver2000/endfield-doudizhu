@@ -55,6 +55,45 @@ def enable_dpi_awareness() -> None:
         ctypes.windll.user32.SetProcessDPIAware()
 
 
+def _match_keyword_rank(title_low: str, lowered_kw: Sequence[str]) -> int | None:
+    for idx, kw in enumerate(lowered_kw):
+        if title_low == kw:
+            return idx * 2
+        if kw in title_low:
+            return idx * 2 + 1
+    return None
+
+
+def filter_and_sort_windows(
+    windows: Sequence[WindowInfo],
+    *,
+    title_keywords: Sequence[str] = DEFAULT_TITLE_KEYWORDS,
+    exclude_keywords: Sequence[str] = SELF_WINDOW_EXCLUDE_KEYWORDS,
+    min_width: int = 320,
+    min_height: int = 200,
+) -> list[WindowInfo]:
+    """Filter usable windows and sort keyword matches first, then largest client area."""
+    lowered_kw = [kw.strip().lower() for kw in title_keywords if kw.strip()]
+    lowered_ex = [kw.strip().lower() for kw in exclude_keywords if kw.strip()]
+    ranked: list[tuple[int, int, int, WindowInfo]] = []
+
+    for win in windows:
+        if win.width < min_width or win.height < min_height:
+            continue
+        title_low = win.title.strip().lower()
+        if not title_low:
+            continue
+        if any(ex in title_low for ex in lowered_ex):
+            continue
+        kw_rank = _match_keyword_rank(title_low, lowered_kw)
+        group = 0 if kw_rank is not None else 1
+        sub_rank = kw_rank if kw_rank is not None else 0
+        ranked.append((group, sub_rank, -(win.width * win.height), win))
+
+    ranked.sort(key=lambda item: (item[0], item[1], item[2]))
+    return [item[3] for item in ranked]
+
+
 def select_best_window(
     windows: Sequence[WindowInfo],
     *,
@@ -76,14 +115,7 @@ def select_best_window(
             continue
         if any(ex in title_low for ex in lowered_ex):
             continue
-        matched_rank: int | None = None
-        for idx, kw in enumerate(lowered_kw):
-            if title_low == kw:
-                matched_rank = idx * 2
-                break
-            if kw in title_low:
-                matched_rank = idx * 2 + 1
-                break
+        matched_rank = _match_keyword_rank(title_low, lowered_kw)
         if matched_rank is not None:
             candidates.append((matched_rank, -(win.width * win.height), win))
 
@@ -93,14 +125,9 @@ def select_best_window(
     return candidates[0][2]
 
 
-def find_game_window(
-    title_keywords: Sequence[str] = DEFAULT_TITLE_KEYWORDS,
-    *,
-    exclude_keywords: Sequence[str] = SELF_WINDOW_EXCLUDE_KEYWORDS,
-) -> WindowInfo | None:
-    """Enumerate visible top-level Windows and return the best matching Endfield client window."""
+def _enumerate_visible_windows() -> list[WindowInfo]:
     if sys.platform != "win32":
-        return None
+        return []
 
     import ctypes
     from ctypes import wintypes
@@ -128,7 +155,64 @@ def find_game_window(
         return True
 
     user32.EnumWindows(_enum_cb, 0)
-    return select_best_window(found, title_keywords=title_keywords, exclude_keywords=exclude_keywords)
+    return found
+
+
+def list_candidate_windows(
+    *,
+    title_keywords: Sequence[str] = DEFAULT_TITLE_KEYWORDS,
+    exclude_keywords: Sequence[str] = SELF_WINDOW_EXCLUDE_KEYWORDS,
+    min_width: int = 320,
+    min_height: int = 200,
+) -> list[WindowInfo]:
+    """Enumerate visible top-level windows sorted with game matches first."""
+    return filter_and_sort_windows(
+        _enumerate_visible_windows(),
+        title_keywords=title_keywords,
+        exclude_keywords=exclude_keywords,
+        min_width=min_width,
+        min_height=min_height,
+    )
+
+
+def get_window_info(hwnd: int, *, min_width: int = 320, min_height: int = 200) -> WindowInfo | None:
+    """Return live :class:`WindowInfo` for a pinned ``hwnd`` if still visible and non-minimized."""
+    if sys.platform != "win32" or hwnd <= 0:
+        return None
+
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    if not user32.IsWindow(hwnd) or not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
+        return None
+    rect = wintypes.RECT()
+    if not user32.GetClientRect(hwnd, ctypes.byref(rect)):
+        return None
+    w = int(rect.right - rect.left)
+    h = int(rect.bottom - rect.top)
+    if w < min_width or h < min_height:
+        return None
+    length = user32.GetWindowTextLengthW(hwnd)
+    title = ""
+    if length > 0:
+        buf = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(hwnd, buf, length + 1)
+        title = buf.value
+    return WindowInfo(hwnd=int(hwnd), title=title, width=w, height=h)
+
+
+def find_game_window(
+    title_keywords: Sequence[str] = DEFAULT_TITLE_KEYWORDS,
+    *,
+    exclude_keywords: Sequence[str] = SELF_WINDOW_EXCLUDE_KEYWORDS,
+) -> WindowInfo | None:
+    """Enumerate visible top-level Windows and return the best matching Endfield client window."""
+    return select_best_window(
+        _enumerate_visible_windows(),
+        title_keywords=title_keywords,
+        exclude_keywords=exclude_keywords,
+    )
 
 
 def capture_window_client(hwnd: int) -> NDArray[Any] | None:

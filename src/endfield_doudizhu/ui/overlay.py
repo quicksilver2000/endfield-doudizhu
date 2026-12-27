@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
-from endfield_doudizhu.capture.window_capture import enable_dpi_awareness
+from endfield_doudizhu.capture.window_capture import WindowInfo, enable_dpi_awareness
 from endfield_doudizhu.config import BidThreshold, Position
 from endfield_doudizhu.engine.bidding import BidDecision
 from endfield_doudizhu.engine.card_utils import ALL_CARD_RANKS, CARD_DISPLAY_ZH, format_cards, remaining_cards
@@ -106,6 +106,7 @@ class OverlayState:
     is_rebid: bool = False
     status_text: str = ""
     window_label: str = ""
+    window_pinned: bool = False
 
 
 def compute_remaining_counts(
@@ -213,6 +214,9 @@ class AssistOverlay:
         on_cycle_bid_threshold: Callable[[], None] | None = None,
         on_reset: Callable[[], None] | None = None,
         on_close: Callable[[], None] | None = None,
+        on_list_windows: Callable[[], list[WindowInfo]] | None = None,
+        on_select_window: Callable[[int | None, str], None] | None = None,
+        get_selected_hwnd: Callable[[], int | None] | None = None,
     ) -> None:
         self._queue: queue.Queue[OverlayState] = queue.Queue(maxsize=16)
         self._initial_state = initial_state or OverlayState(stage="idle", status_text="等待检测到《终末地》窗口...")
@@ -220,6 +224,9 @@ class AssistOverlay:
         self._on_cycle_bid_threshold = on_cycle_bid_threshold
         self._on_reset = on_reset
         self._on_close = on_close
+        self._on_list_windows = on_list_windows
+        self._on_select_window = on_select_window
+        self._get_selected_hwnd = get_selected_hwnd
         self._alive = True
 
     def update(self, state: OverlayState) -> None:
@@ -416,6 +423,54 @@ class AssistOverlay:
                 alt_frame.pack(fill="x", padx=10, pady=(4, 8))
                 collapse_btn.configure(text="收")
                 root.geometry(f"540x326+{root.winfo_x()}+{root.winfo_y()}")
+
+        win_btn: tk.Label | None = None
+        if self._on_list_windows is not None and self._on_select_window is not None:
+            cb_list = self._on_list_windows
+            cb_select = self._on_select_window
+            cb_cur = self._get_selected_hwnd
+
+            def _open_window_menu() -> None:
+                if win_btn is None:
+                    return
+                menu = tk.Menu(
+                    root,
+                    tearoff=0,
+                    bg=_C_CARD,
+                    fg=_C_TEXT,
+                    activebackground="#2a3548",
+                    activeforeground=_C_ACCENT_YELLOW,
+                    font=("Microsoft YaHei UI", 9),
+                    bd=1,
+                    relief="solid",
+                )
+                cur_hwnd = cb_cur() if cb_cur is not None else None
+                menu.add_command(
+                    label=("✓ " if cur_hwnd is None else "   ") + "自动检测 (Endfield / 终末地)",
+                    command=lambda: cb_select(None, ""),
+                )
+                menu.add_separator()
+                try:
+                    windows = cb_list()
+                except Exception:
+                    logger.exception("Failed to enumerate windows for selector menu")
+                    windows = []
+                if not windows:
+                    menu.add_command(label="(未发现可用窗口)", state="disabled")
+                else:
+                    for w in windows:
+                        short_title = w.title if len(w.title) <= 36 else f"{w.title[:35]}…"
+                        prefix = "✓ " if cur_hwnd == w.hwnd else "   "
+                        menu.add_command(
+                            label=f"{prefix}{short_title} ({w.width}×{w.height})",
+                            command=lambda hwnd=w.hwnd, title=w.title: cb_select(hwnd, title),
+                        )
+                try:
+                    menu.tk_popup(win_btn.winfo_rootx(), win_btn.winfo_rooty() + win_btn.winfo_height())
+                finally:
+                    menu.grab_release()
+
+            win_btn = _make_ctrl_btn("窗▾", _open_window_menu, fg=_C_TEXT_DIM)
 
         _make_ctrl_btn("重", _do_reset)
         _make_ctrl_btn("透", _cycle_opacity)
@@ -615,6 +670,11 @@ class AssistOverlay:
 
             style_pill.configure(text=state.model_profile.upper())
             bid_pill.configure(text=_BID_SHORT_ZH.get(state.bid_threshold, state.bid_threshold))
+            if win_btn is not None:
+                if state.window_pinned:
+                    win_btn.configure(text="锁▾", fg=_C_CYAN)
+                else:
+                    win_btn.configure(text="窗▾", fg=_C_TEXT_DIM)
 
             if state.bomb_num > 0:
                 bomb_pill.configure(text=f"炸×{state.bomb_num}")

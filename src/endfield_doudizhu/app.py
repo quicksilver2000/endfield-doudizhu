@@ -126,7 +126,12 @@ class StandaloneAdvisor:
             # Warm/load the selected engine right away.
             self.get_engine(self.active_profile)
             if self.last_obs is not None and self.last_obs.stage in ("bidding", "my_turn"):
-                refreshed = self._evaluate_obs_unlocked(self.last_obs, committed=False, window_label="")
+                refreshed = self._evaluate_obs_unlocked(
+                    self.last_obs,
+                    committed=False,
+                    window_label=self.last_state.window_label,
+                    window_pinned=self.last_state.window_pinned,
+                )
                 if refreshed is not None:
                     return refreshed
             cur = self.last_state
@@ -149,6 +154,7 @@ class StandaloneAdvisor:
                 is_rebid=cur.is_rebid,
                 status_text=cur.status_text,
                 window_label=cur.window_label,
+                window_pinned=cur.window_pinned,
             )
             return self.last_state
 
@@ -159,7 +165,12 @@ class StandaloneAdvisor:
             self.bid_threshold = _BID_ORDER[(idx + 1) % len(_BID_ORDER)]
             self.last_fingerprint = ""
             if self.last_obs is not None and self.last_obs.stage == "bidding":
-                refreshed = self._evaluate_obs_unlocked(self.last_obs, committed=False, window_label="")
+                refreshed = self._evaluate_obs_unlocked(
+                    self.last_obs,
+                    committed=False,
+                    window_label=self.last_state.window_label,
+                    window_pinned=self.last_state.window_pinned,
+                )
                 if refreshed is not None:
                     return refreshed
             cur = self.last_state
@@ -182,6 +193,7 @@ class StandaloneAdvisor:
                 is_rebid=cur.is_rebid,
                 status_text=cur.status_text,
                 window_label=cur.window_label,
+                window_pinned=cur.window_pinned,
             )
             return self.last_state
 
@@ -205,6 +217,7 @@ class StandaloneAdvisor:
         *,
         committed: bool,
         window_label: str,
+        window_pinned: bool = False,
     ) -> OverlayState | None:
         if obs.stage == "settled":
             if self.last_stage != "settled":
@@ -220,6 +233,7 @@ class StandaloneAdvisor:
                     bid_threshold=self.bid_threshold.value,
                     status_text="本局已结束，等待下一局...",
                     window_label=window_label,
+                    window_pinned=window_pinned,
                 )
                 return self.last_state
             return None
@@ -274,6 +288,7 @@ class StandaloneAdvisor:
                 bid_rebid_hint=rebid_hint,
                 is_rebid=is_rebid,
                 window_label=window_label,
+                window_pinned=window_pinned,
             )
             return self.last_state
 
@@ -330,6 +345,7 @@ class StandaloneAdvisor:
                 candidates=tuple((tuple(c.cards), c.value) for c in decision.candidates[:4]),
                 filtered_out_count=decision.filtered_out_count,
                 window_label=window_label,
+                window_pinned=window_pinned,
             )
             return self.last_state
 
@@ -355,11 +371,18 @@ class StandaloneAdvisor:
                 num_cards_left=dict(self.game_tracker.num_cards_left),
                 status_text="等待己方回合，记牌器实时同步中...",
                 window_label=window_label,
+                window_pinned=window_pinned,
             )
             return self.last_state
         return None
 
-    def process_frame(self, frame_bgr: Any, *, window_label: str = "") -> OverlayState | None:
+    def process_frame(
+        self,
+        frame_bgr: Any,
+        *,
+        window_label: str = "",
+        window_pinned: bool = False,
+    ) -> OverlayState | None:
         """Analyze one captured BGR frame and return an updated :class:`OverlayState` if changed."""
         if frame_bgr is None or frame_bgr.size == 0:
             return None
@@ -367,4 +390,9 @@ class StandaloneAdvisor:
             obs = self.table_analyzer.analyze(frame_bgr, detect_cards=True)
             self.last_obs = obs
             committed = self.game_tracker.observe(obs)
-            return self._evaluate_obs_unlocked(obs, committed=committed, window_label=window_label)
+            return self._evaluate_obs_unlocked(
+                obs,
+                committed=committed,
+                window_label=window_label,
+                window_pinned=window_pinned,
+            )
