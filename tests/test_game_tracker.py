@@ -84,4 +84,20 @@ def test_self_won_trick_is_always_free_lead() -> None:
 
     beaten = tracker.to_infoset(live_obs=_obs("my_turn", tracker.my_hand, landlord_seat="left", right_played=[30]))
     assert beaten.last_move == [30]
+    # Visual signal: hidden pass button on empty my_turn directly resolves to free lead.
     assert resolve_live_rival_move(_obs("my_turn", pass_button_visible=False)) == []
+
+
+def test_redeal_during_bidding_auto_resets_tracker() -> None:
+    tracker = GameTracker(turn_order="clockwise", debounce_frames=1)
+    hand_a = parse_cards("3 3 4 4 5 5 6 6 7 7 8 8 9 9 10 10 J")
+    hand_b = parse_cards("2 2 A A K K Q Q J J 10 9 8 7 6 5 4")
+
+    tracker.observe(_obs("bidding", hand_a, landlord_seat=None))
+    assert tracker.my_hand == hand_a
+    before_count = tracker.match_count
+
+    tracker.observe(_obs("waiting", hand_a, landlord_seat=None))
+    tracker.observe(_obs("bidding", hand_b, landlord_seat=None))
+    assert tracker.match_count == before_count + 1
+    assert tracker.my_hand == hand_b

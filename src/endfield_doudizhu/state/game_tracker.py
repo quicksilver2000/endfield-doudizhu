@@ -133,6 +133,14 @@ def _is_bomb_move(cards: Sequence[int]) -> bool:
     return mtype in (md.TYPE_4_BOMB, md.TYPE_5_KING_BOMB)
 
 
+def is_redeal_hand(prev_hand: Sequence[int], new_hand: Sequence[int], *, max_diff: int = 3) -> bool:
+    """Return True if two hands differ by more than ``max_diff`` cards (indicating a 流局 redeal)."""
+    if not prev_hand or not new_hand:
+        return False
+    overlap = sum((Counter(prev_hand) & Counter(new_hand)).values())
+    return overlap < min(len(prev_hand), len(new_hand)) - max_diff
+
+
 @dataclass
 class GameTracker:
     """Tracks one Dou Di Zhu match with multi-frame debouncing and automatic new-game reset."""
@@ -290,10 +298,17 @@ class GameTracker:
         # 1) settled -> bidding
         # 2) fresh bidding phase when stale landlord/played state remains
         # 3) hand size jumps back up noticeably to full opening hand (>=17)
+        # 4) all-pass redeal (流局): bidding shows a brand-new ~17-card hand
         if (
             (self.stage == "settled" and obs.stage == "bidding")
             or (obs.stage == "bidding" and (self.landlord_seat is not None or any(self.played_cards.values())))
             or (len(self.my_hand) > 0 and len(self.my_hand) < 15 and len(obs.hand_cards) >= 17)
+            or (
+                obs.stage == "bidding"
+                and len(self.my_hand) >= 15
+                and len(obs.hand_cards) >= 15
+                and is_redeal_hand(self.my_hand, obs.hand_ranks())
+            )
         ):
             self.reset()
             committed = True

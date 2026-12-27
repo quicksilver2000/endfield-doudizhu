@@ -11,6 +11,7 @@ from endfield_doudizhu.config import BidThreshold, EngineConfig, ModelProfile, l
 from endfield_doudizhu.engine import BiddingEvaluator, OnnxDouZeroEngine, RuleFilter, estimate_landlord_bid_value
 from endfield_doudizhu.paths import models_dir
 from endfield_doudizhu.state import GameTracker
+from endfield_doudizhu.state.game_tracker import is_redeal_hand
 from endfield_doudizhu.ui.overlay import (
     OverlayState,
     compute_remaining_counts,
@@ -68,6 +69,8 @@ class StandaloneAdvisor:
         self._engines: dict[ModelProfile, OnnxDouZeroEngine] = {}
         self.bid_count = 0
         self.bid_round_closed = False
+        self.last_bid_hand: tuple[int, ...] = ()
+        self._tracker_match_count = self.game_tracker.match_count
         self.bid_value_cache: dict[tuple[str, tuple[int, ...]], float | None] = {}
         self.last_stage = "idle"
         self.last_fingerprint = ""
@@ -96,14 +99,19 @@ class StandaloneAdvisor:
             logger.info("Loaded ONNX profile=%s from %s", target.value, cfg.models_dir)
             return eng
 
-    def _reset_match_unlocked(self, status_text: str) -> OverlayState:
+    def _clear_bidding_state_unlocked(self) -> None:
         self.bid_count = 0
         self.bid_round_closed = False
+        self.last_bid_hand = ()
         self.bid_value_cache.clear()
+
+    def _reset_match_unlocked(self, status_text: str) -> OverlayState:
+        self._clear_bidding_state_unlocked()
         self.last_stage = "idle"
         self.last_fingerprint = ""
         self.last_obs = None
         self.game_tracker.reset()
+        self._tracker_match_count = self.game_tracker.match_count
         self.last_state = OverlayState(
             stage="idle",
             model_profile=self.active_profile.value,
@@ -221,11 +229,10 @@ class StandaloneAdvisor:
     ) -> OverlayState | None:
         if obs.stage == "settled":
             if self.last_stage != "settled":
-                self.bid_count = 0
-                self.bid_round_closed = False
-                self.bid_value_cache.clear()
+                self._clear_bidding_state_unlocked()
                 self.last_fingerprint = ""
                 self.game_tracker.reset()
+                self._tracker_match_count = self.game_tracker.match_count
                 self.last_stage = "settled"
                 self.last_state = OverlayState(
                     stage="settled",
@@ -242,6 +249,12 @@ class StandaloneAdvisor:
             hand_ranks = sorted(obs.hand_ranks())
             if not hand_ranks:
                 return None
+            if self.last_bid_hand and is_redeal_hand(self.last_bid_hand, hand_ranks):
+                logger.info("Redeal (流局) detected during bidding; resetting bidding state for new hand.")
+                self._clear_bidding_state_unlocked()
+                self.last_fingerprint = ""
+                self.game_tracker.reset()
+                self._tracker_match_count = self.game_tracker.match_count
             is_rebid = self.bid_count >= 2 or (self.bid_count >= 1 and self.bid_round_closed)
             fp = f"bid:{self.active_profile.value}:{self.bid_threshold.value}:{int(is_rebid)}:{hand_ranks}"
             if fp == self.last_fingerprint:
@@ -275,6 +288,7 @@ class StandaloneAdvisor:
             self.last_fingerprint = fp
             self.bid_count += 1
             self.bid_round_closed = False
+            self.last_bid_hand = tuple(hand_ranks)
             self.last_stage = "bidding"
             logger.info("\n%s", format_bid_recommendation(bid_decision, hand_ranks, rebid_decision=rebid_preview))
             self.last_state = OverlayState(
@@ -293,6 +307,8 @@ class StandaloneAdvisor:
             return self.last_state
 
         if obs.stage == "my_turn":
+            if self.bid_count > 0 or self.last_bid_hand:
+                self._clear_bidding_state_unlocked()
             if obs.landlord_seat is not None and self.game_tracker.landlord_seat is None:
                 self.game_tracker.set_landlord(obs.landlord_seat)
             if obs.hand_cards:
@@ -350,6 +366,8 @@ class StandaloneAdvisor:
             return self.last_state
 
         # obs.stage == "waiting"
+        if obs.landlord_seat is not None and (self.bid_count > 0 or self.last_bid_hand):
+            self._clear_bidding_state_unlocked()
         if self.last_stage == "bidding":
             self.last_stage = "waiting"
             self.bid_round_closed = True
@@ -390,6 +408,10 @@ class StandaloneAdvisor:
             obs = self.table_analyzer.analyze(frame_bgr, detect_cards=True)
             self.last_obs = obs
             committed = self.game_tracker.observe(obs)
+            if self.game_tracker.match_count != self._tracker_match_count:
+                self._tracker_match_count = self.game_tracker.match_count
+                self._clear_bidding_state_unlocked()
+                self.last_fingerprint = ""
             return self._evaluate_obs_unlocked(
                 obs,
                 committed=committed,

@@ -135,3 +135,47 @@ def test_real_sample_screenshot_end_to_end() -> None:
     assert state.stage == "my_turn"
     assert state.rival_move == (30,)
     assert state.candidates and state.candidates[0][0] == ()
+
+
+def test_advisor_all_pass_redeal_resets_to_fresh_first_bid(tmp_path: Path) -> None:
+    dummy_frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+    hand_a = parse_cards("3 3 4 4 5 6 7 8 9 9 10 10 J J Q K 6")
+    # Borderline hand: passes 1st bid (6.5) and skips 2nd re-bid (8.0).
+    hand_b = parse_cards("2 2 A A K 9 8 7 6 5 5 4 4 3 3 J Q")
+
+    analyzer = ScriptedAnalyzer(
+        [
+            _obs("bidding", hand_a),  # Deal 1: 1st bid
+            _obs("waiting", hand_a),  # All 3 pass -> waiting
+            _obs("bidding", hand_b),  # Deal 2 (流局重发): MUST reset to 1st bid!
+            _obs("waiting", hand_b),  # User grabbed Deal 2, someone re-bids
+            _obs("bidding", hand_b),  # True 2nd re-bid on Deal 2
+        ]
+    )
+    advisor = StandaloneAdvisor(
+        models_root=tmp_path,
+        allow_untrained=True,
+        table_analyzer=analyzer,  # type: ignore[arg-type]
+        game_tracker=GameTracker(turn_order="clockwise", debounce_frames=1),
+    )
+
+    s1 = advisor.process_frame(dummy_frame)
+    assert s1 is not None and s1.stage == "bidding" and s1.is_rebid is False
+    assert advisor.bid_count == 1
+
+    advisor.process_frame(dummy_frame)
+
+    s_redeal = advisor.process_frame(dummy_frame)
+    assert s_redeal is not None and s_redeal.stage == "bidding"
+    assert s_redeal.is_rebid is False
+    assert s_redeal.bid_should_bid is True
+    assert "二抢预判" in s_redeal.bid_rebid_hint
+    assert advisor.bid_count == 1
+
+    advisor.process_frame(dummy_frame)
+
+    s_rebid = advisor.process_frame(dummy_frame)
+    assert s_rebid is not None and s_rebid.stage == "bidding"
+    assert s_rebid.is_rebid is True
+    assert s_rebid.bid_should_bid is False
+    assert "[二抢]" in s_rebid.bid_reason
