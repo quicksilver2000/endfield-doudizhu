@@ -1,0 +1,106 @@
+# 环带斗牌 ROI 标定配置（基准分辨率 1280x720）
+# 全部 20 个槽位均由用户提供的 1600x900 实机画面（去 31px 标题栏与 1px 边框后缩放 0.8x）精确测量。
+reference_width: 1280
+reference_height: 720
+calibrated: true
+slots:
+  my_hand:
+    x: 120
+    y: 425
+    w: 1040
+    h: 150
+  bottom_cards:
+    x: 572
+    y: 30
+    w: 220
+    h: 105
+  left_played:
+    x: 340
+    y: 215
+    w: 290
+    h: 115
+  right_played:
+    x: 680
+    y: 215
+    w: 290
+    h: 115
+  my_played:
+    x: 430
+    y: 300
+    w: 420
+    h: 115
+  landlord_badge_self:
+    x: 582
+    y: 562
+    w: 48
+    h: 48
+  landlord_badge_left:
+    x: 226
+    y: 396
+    w: 46
+    h: 50
+  landlord_badge_right:
+    x: 1008
+    y: 396
+    w: 46
+    h: 50
+  left_count:
+    x: 105
+    y: 412
+    w: 70
+    h: 32
+  right_count:
+    x: 1090
+    y: 412
+    w: 70
+    h: 32
+  self_count:
+    x: 632
+    y: 566
+    w: 66
+    h: 38
+  btn_bid:
+    x: 940
+    y: 638
+    w: 220
+    h: 56
+  btn_pass_bid:
+    x: 120
+    y: 638
+    w: 220
+    h: 56
+  btn_play:
+    x: 940
+    y: 638
+    w: 220
+    h: 56
+  btn_pass:
+    x: 120
+    y: 638
+    w: 220
+    h: 56
+  btn_hint:
+    x: 866
+    y: 642
+    w: 48
+    h: 48
+  turn_timer:
+    x: 595
+    y: 350
+    w: 90
+    h: 90
+  error_toast:
+    x: 470
+    y: 60
+    w: 360
+    h: 75
+  btn_continue:
+    x: 970
+    y: 632
+    w: 310
+    h: 56
+  settlement_banner:
+    x: 40
+    y: 8
+    w: 210
+    h: 58

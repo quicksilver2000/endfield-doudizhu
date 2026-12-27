@@ -1,0 +1,20 @@
+# 《明日方舟：终末地》「环带斗牌」规则适配配置
+# 对照用户提供的官方牌型表截图（2026-12-26）与 DouZero 默认 14 类牌型核对。
+# 不修改或重训预训练权重，仅在 DouZero 候选动作评分前进行合法性过滤。
+
+# 基础牌型开关（牌型表均已列出）
+allow_triple_only: true          # 三张（三不带）
+allow_four_two_singles: true     # 四带两张
+allow_four_two_pairs: true       # 四带两对
+allow_airplane_only: true        # 飞机不带（牌型表注明“也可不带”）
+
+# 附带牌（Kicker）严格限制
+allow_four_two_same_singles: false      # 牌型表：四带两张必须带“两张不同的单牌”
+allow_kicker_duplicate_pair: false      # 牌型表：四带两对必须带“两个不同的对子”
+allow_kicker_with_rocket: false         # 禁止飞机/四带二携带大小王（王炸）
+allow_kicker_from_quad: false           # 禁止从四张同点数（炸弹）中拆出附带牌
+allow_airplane_single_duplicate: true   # 飞机带单牌默认允许带对子拆开的两张单牌（若遇报错可改 false）
+
+# 对局顺序与回合超时（实机截图确认：左 → 右 → 己，顺时针，每回合 20s）
+turn_order: clockwise
+turn_timeout_sec: 20

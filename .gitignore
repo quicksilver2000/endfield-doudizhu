@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+.tmp_onnx_pkg/
+.pytest_cache/
+.ruff_cache/
+*.log
+*.onnx
+*.egg-info/
+
